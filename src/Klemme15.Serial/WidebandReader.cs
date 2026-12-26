@@ -42,6 +42,8 @@ public sealed class WidebandReader : IAsyncDisposable
     /// <summary>Opens the port and starts listening. Throws <see cref="DiagnosticException"/> if the port can't be opened.</summary>
     public static WidebandReader Open(WidebandSetup setup)
     {
+        if (OperatingSystem.IsAndroid())
+            throw new DiagnosticException(CoreText.T("A wideband sensor on its own serial port isn't supported on Android yet."));
         var port = new SerialPort(setup.Port, setup.BaudRate, Parity.None, 8, StopBits.One)
         {
             ReadTimeout = 500, WriteTimeout = 500, NewLine = "\n", Encoding = Encoding.ASCII,

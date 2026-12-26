@@ -1,0 +1,138 @@
+name: Android
+
+# Builds the Android APK, starts it on an emulator to make sure it opens and stays up, and (for android-v* tags or a
+# manual run with a version) publishes it as a GitHub release. Tags are android-v*, not v*, so the desktop release
+# workflow isn't triggered.
+on:
+  push:
+    branches: [android]
+    tags: ["android-v*"]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Release tag to publish (e.g. android-v0.99.82). Leave empty for a test build."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android workload
+        run: dotnet workload install android
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/klemme15.keystore"
+            echo "SIGN_ARGS=-p:AndroidKeyStore=true -p:AndroidSigningKeyStore=$RUNNER_TEMP/klemme15.keystore -p:AndroidSigningKeyAlias=klemme15 -p:AndroidSigningKeyPass=env:KEYSTORE_PASS -p:AndroidSigningStorePass=env:KEYSTORE_PASS" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build APK
+        env:
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          dotnet publish src/Klemme15.App/Klemme15.App.csproj -f net10.0-android -c Release \
+            -p:Klemme15Android=true -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT" $SIGN_ARGS -o out
+          version=$(grep -oP '(?<=<Version>)[^<]+' Directory.Build.props)
+          mkdir -p dist
+          cp out/com.krieten.klemme15-Signed.apk "dist/Klemme15-$version-android.apk"
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klemme15-android
+          path: dist/
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: klemme15-android
+          path: dist
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start the app on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            adb install -r dist/*.apk
+            adb logcat -c
+            adb shell monkey -p com.krieten.klemme15 -c android.intent.category.LAUNCHER 1
+            sleep 45
+            adb exec-out screencap -p > screen-start.png
+            adb logcat -d > logcat.txt
+            if ! adb shell pidof com.krieten.klemme15; then echo "::error::Klemme15 is not running after 45 s"; grep -iE "FATAL|AndroidRuntime|mono|dotnet" logcat.txt | tail -80; exit 1; fi
+            if grep -E "FATAL EXCEPTION|Unhandled managed exception" logcat.txt; then echo "::error::Klemme15 crashed"; exit 1; fi
+            echo "Klemme15 is up"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-check
+          path: |
+            screen-start.png
+            logcat.txt
+
+  release:
+    needs: [build, emulator]
+    if: startsWith(github.ref, 'refs/tags/android-v') || github.event.inputs.release != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: klemme15-android
+          path: dist
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.release || github.ref_name }}
+        run: |
+          cat > notes.md <<'EOF'
+          Klemme15 for Android (arm64 phones and tablets, Android 7.0 or newer).
+
+          - Connect your K+DCAN cable (FTDI, e.g. 0403:6001) with a USB OTG adapter. Android asks once whether Klemme15 may use it.
+          - The app runs in landscape and shows the desktop layout scaled to the screen.
+          - EDIABAS mode and a wideband sensor on its own serial port aren't available on Android yet.
+          - Install: allow "Install unknown apps" for your browser or file manager, then open the APK.
+
+          Checked on an Android 14 emulator before publishing: the app installs, starts and stays up. Check SHA256SUMS.txt against the download.
+          EOF
+          gh release create "$TAG" dist/*.apk dist/SHA256SUMS.txt -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Klemme15 for Android ($TAG)" --notes-file notes.md

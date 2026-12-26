@@ -49,6 +49,14 @@ public partial class App : Application
                 Dispatcher.UIThread.Post(async () => await StartWithSplashAsync(desktop, splash, settings));
             }
         }
+        else if (ApplicationLifetime is ISingleViewApplicationLifetime single)
+        {
+            // Android: one view, no splash window. The database loads in the background while the view is built.
+            var settings = AppSettings.Load();
+            Use(settings.Language);
+            single.MainView = new Border();
+            Dispatcher.UIThread.Post(async () => await StartSingleViewAsync(single, settings));
+        }
         base.OnFrameworkInitializationCompleted();
     }
 
@@ -122,6 +130,91 @@ public partial class App : Application
         }
     }
 
+    private static async Task StartSingleViewAsync(ISingleViewApplicationLifetime single, AppSettings settings)
+    {
+        VehicleDatabase? database = null;
+        OfficialStatus? official = null;
+        IReadOnlyList<Klemme15.Serial.PortInfo>? ports = null;
+        try
+        {
+            (database, official, ports) = await Task.Run(() => LoadForView(settings));
+        }
+        catch (Exception e) { Trace.TraceError($"Start-up loading failed, the Garage will retry: {e}"); }
+        OpenMainView(single, settings, database, new StartupInfo { Official = official, Ports = ports });
+    }
+
+    private static (VehicleDatabase, OfficialStatus?, IReadOnlyList<Klemme15.Serial.PortInfo>?) LoadForView(AppSettings settings)
+    {
+        var db = VehicleDatabase.Load();
+        OfficialStatus? status = null;
+        try { status = OfficialSetup.Apply(db, settings.EcuFolder ?? settings.EdiabasPath, autoDetect: false); }
+        catch (Exception e) { Trace.TraceError($"Fault text setup failed: {e}"); }
+        IReadOnlyList<Klemme15.Serial.PortInfo>? found = null;
+        try { found = Klemme15.Serial.PortDiscovery.List(); }
+        catch (Exception e) { Trace.TraceError($"Port listing failed: {e}"); }
+        return (db, status, found);
+    }
+
+    /// <summary>Ends the app on a single-view platform (Android: finishes the activity).</summary>
+    public static Action? ExitSingleView { get; set; }
+
+    /// <summary>Wraps the app's view for a single-view platform. Android sets this to fit the desktop layout on a phone.</summary>
+    public static Func<MainView, Control> WrapSingleView { get; set; } = view => view;
+
+    /// <summary>The single-view start (Android): the same view model as the desktop, dialogs above the app.</summary>
+    internal static void OpenMainView(ISingleViewApplicationLifetime single, AppSettings settings, VehicleDatabase? database, StartupInfo? startup)
+    {
+        var view = new MainView();
+        var dialogs = new DialogService(view);
+        var main = new MainViewModel(dialogs, settings, database, startup);
+        AsyncCommand.DefaultError = main.ShowProblem;
+        ReportErrorsTo(main);
+        if (Klemme15.Core.CrashReport.Unseen(Klemme15.Core.CrashReport.DefaultFolder) is { } crash)
+        {
+            Klemme15.Core.CrashReport.MarkSeen(crash);
+            main.ShowNotice(Tr.F("main.crashed", crash));
+        }
+        main.ApplyTheme();
+        main.ShowNotices = () => dialogs.ShowNoticesAsync();
+        main.ProgramPath = null;   // an APK is updated by Android, not by replacing a file: Download opens the release page
+        main.CloseForUpdate = null;
+        main.Garage.SwitchLanguage = async () =>
+        {
+            if (!await main.ConfirmLanguageSwitchAsync()) return false;
+            var before = Tr.Language;
+            try
+            {
+                main.Garage.RememberCar();
+                await main.Session.DisconnectAsync();
+                Use(settings.Language);
+                var (db, status, found) = await Task.Run(() => LoadForView(settings));
+                main.Shutdown();
+                OpenMainView(single, settings, db, new StartupInfo { Official = status, Ports = found });
+                return true;
+            }
+            catch (Exception)
+            {
+                Use(before);
+                AsyncCommand.DefaultError = main.ShowProblem;
+                ReportErrorsTo(main);
+                throw;
+            }
+        };
+        view.DataContext = main;
+        single.MainView = WrapSingleView(view);
+        if (settings.AcceptedNotice < NoticeText.Version)
+            Dispatcher.UIThread.Post(async () =>
+            {
+                if (await dialogs.ShowWelcomeAsync())
+                {
+                    settings.AcceptedNotice = NoticeText.Version;
+                    settings.Save();
+                    main.NoticeAccepted();
+                }
+                else ExitSingleView?.Invoke();
+            });
+    }
+
     private static MainViewModel? _shown;
 
     /// <summary>Unexpected errors go to the banner of the window that's open. Hooked up once, however often the window is built.</summary>
@@ -187,7 +280,8 @@ public partial class App : Application
     internal static void OpenMainWindow(IClassicDesktopStyleApplicationLifetime desktop, AppSettings settings, VehicleDatabase? database, bool show = true, StartupInfo? startup = null, bool openFile = true)
     {
         var window = new MainWindow();
-        var main = new MainViewModel(new DialogService(window), settings, database, startup);
+        var dialogs = new DialogService(window);
+        var main = new MainViewModel(dialogs, settings, database, startup);
         // No error may close the app: commands and the UI thread report to a banner instead.
         AsyncCommand.DefaultError = main.ShowProblem;
         ReportErrorsTo(main);
@@ -198,7 +292,7 @@ public partial class App : Application
             main.ShowNotice(Tr.F("main.crashed", crash));
         }
         main.ApplyTheme();
-        main.ShowNotices = () => new NoticesWindow().ShowDialog(window);
+        main.ShowNotices = () => dialogs.ShowNoticesAsync();
         main.CloseForUpdate = window.Close;
         main.Garage.SwitchLanguage = () => SwitchLanguageAsync(desktop, window, main, settings);
         window.DataContext = main;
@@ -224,7 +318,7 @@ public partial class App : Application
         window.Opened += async (_, _) =>
         {
             if (settings.AcceptedNotice >= NoticeText.Version) return;
-            if (await new WelcomeNoticeWindow().ShowDialog<bool>(window))
+            if (await dialogs.ShowWelcomeAsync())
             {
                 settings.AcceptedNotice = NoticeText.Version;
                 settings.Save();

@@ -1268,5 +1268,12 @@
  "{0}. Its fault memory was cleared.": "{0}. Память ошибок этого блока стерта.",
  "this job does more than read, so it isn't run as a live value": "это задание не только читает, поэтому не выполняется для текущих данных",
  "The car is moving ({0:0} km/h). Park it, switch the engine off and leave the ignition on before coding.": "Машина движется ({0:0} km/h). Перед кодированием остановитесь и поставьте ее на стоянку, заглушите двигатель и оставьте зажигание включенным.",
- "The engine is running ({0:0} rpm). Switch it off and leave the ignition on before coding.": "Двигатель работает ({0:0} об/мин). Перед кодированием заглушите его и оставьте зажигание включенным."
+ "The engine is running ({0:0} rpm). Switch it off and leave the ignition on before coding.": "Двигатель работает ({0:0} об/мин). Перед кодированием заглушите его и оставьте зажигание включенным.",
+  "A wideband sensor on its own serial port isn't supported on Android yet.": "Широкополосный датчик на отдельном последовательном порту пока не поддерживается на Android.",
+  "The cable isn't plugged in. Plug it in with the USB OTG adapter, press Refresh and pick it again.": "Кабель не подключён. Подключите его через USB OTG-адаптер, нажмите «Обновить» и выберите его снова.",
+  "Klemme15 may not use the cable yet. Allow access in the question Android shows, then press Connect again.": "Klemme15 пока не может использовать кабель. Разрешите доступ в запросе Android и снова нажмите «Подключить».",
+  "Android couldn't open the cable. Unplug it, plug it back in and try again.": "Android не смог открыть кабель. Отключите его, подключите снова и повторите попытку.",
+  "The cable is in use by another app. Close it and try again.": "Кабель используется другим приложением. Закройте его и повторите попытку.",
+  "This USB device doesn't look like a K+DCAN cable.": "Это USB-устройство не похоже на кабель K+DCAN.",
+  "This device has no USB host support.": "Это устройство не поддерживает режим USB-хоста."
 }

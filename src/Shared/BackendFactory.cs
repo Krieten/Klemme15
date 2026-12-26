@@ -121,7 +121,7 @@ public static class BackendFactory
                 // Not through an ELM327: Klemme15's own connection needs a K+DCAN cable.
                 PresenceProbe = mode == CableMode.DCan && !settings.Elm327 ? async ct =>
                 {
-                    await using var native = new NativeBackend(new LoggingTransport(new SerialPortTransport(settings.Port!), log),
+                    await using var native = new NativeBackend(new LoggingTransport(PlatformSerial.Create(settings.Port!), log),
                         new NativeBackendOptions { Mode = CableMode.DCan, ProbeTimeout = TimeSpan.FromMilliseconds(300) });
                     await native.ConnectAsync(ct);
                     return await native.ProbePresentAsync(ct);
@@ -142,10 +142,7 @@ public static class BackendFactory
                 ? ElmAdapter(settings.Port ?? throw new DiagnosticException(CoreText.T("Choose the adapter's port")))
             : NetworkTransport.IsNetworkAddress(settings.Port)
                 ? new NetworkTransport(settings.Port!)
-                : new SerialPortTransport(settings.Port ?? throw new DiagnosticException(CoreText.T("Choose the cable's port")))
-                {
-                    TrustDsrForIgnition = settings.TrustDsr,
-                };
+                : PlatformSerial.Create(settings.Port ?? throw new DiagnosticException(CoreText.T("Choose the cable's port")), settings.TrustDsr);
 
         if (settings.RecordTo is { } file)
         {

@@ -26,6 +26,7 @@ public static partial class CableInspector
 {
     public static CableFacts Read(string port, bool tryOpen)
     {
+        if (PlatformSerial.Inspect is { } platform) return platform(port);
         var facts = OperatingSystem.IsWindows() ? Windows(port)
             : OperatingSystem.IsLinux() ? Linux(port)
             : OperatingSystem.IsMacOS() ? Mac(port)

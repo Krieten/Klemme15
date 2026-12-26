@@ -179,6 +179,7 @@ public static class PortDiscovery
     /// <summary>List serial ports, flagging FTDI adapters (what K+DCAN cables use).</summary>
     public static IReadOnlyList<PortInfo> List()
     {
+        if (PlatformSerial.ListPorts is { } platform) return platform();
         var ports = new List<PortInfo>();
         var names = SerialPort.GetPortNames().Distinct().ToList();
         // A Mac lists every adapter twice: /dev/tty.X waits for the cable to raise carrier detect before it opens (a

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- USB serial chips used in K+DCAN cables (FTDI). Android offers to open Klemme15 when one is plugged in. -->
+<resources>
+  <usb-device vendor-id="1027" product-id="24577" />  <!-- 0403:6001 FT232R/FT232BM -->
+  <usb-device vendor-id="1027" product-id="24597" />  <!-- 0403:6015 FT-X -->
+  <usb-device vendor-id="1027" product-id="24592" />  <!-- 0403:6010 FT2232 -->
+  <usb-device vendor-id="1027" product-id="24596" />  <!-- 0403:6014 FT232H -->
+</resources>

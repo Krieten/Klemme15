@@ -67,8 +67,44 @@ public interface IDialogService
     Task<(byte[] Data, string Name)?> OpenBytesAsync(string title, string description, IReadOnlyList<string> patterns);
 }
 
-public sealed class DialogService(Window owner) : IDialogService
+public sealed class DialogService : IDialogService
 {
+    private readonly Avalonia.Visual _anchor;
+    private readonly Window? _window;            // desktop: dialogs are windows of their own
+    private readonly Views.MainView? _overlay;   // Android: dialogs are shown above the app
+
+    public DialogService(Window owner) => (_anchor, _window) = (owner, owner);
+
+    public DialogService(Views.MainView overlay) => (_anchor, _overlay) = (overlay, overlay);
+
+    // File pickers, clipboard and browser belong to the top level the app is shown in (the window, or the activity's view).
+    private TopLevel owner => TopLevel.GetTopLevel(_anchor) ?? throw new InvalidOperationException("The app isn't shown yet.");
+
+    /// <summary>Shows content above the app until it calls the given close action with a result.</summary>
+    private Task<T> Overlay<T>(Func<Action<T>, Control> build)
+    {
+        var done = new TaskCompletionSource<T>();
+        var closed = false;
+        _overlay!.PushDialog(build(result =>
+        {
+            if (closed) return;
+            closed = true;
+            _overlay.PopDialog();
+            done.TrySetResult(result);
+        }));
+        return done.Task;
+    }
+
+    /// <summary>The full safety, legal and privacy notice.</summary>
+    public Task ShowNoticesAsync() => _window is { } w
+        ? new Views.NoticesWindow().ShowDialog(w)
+        : Overlay<bool>(close => Views.DialogContent.Notices(() => close(true)));
+
+    /// <summary>The one-time notice. True when the person ticked the box and carried on.</summary>
+    public Task<bool> ShowWelcomeAsync() => _window is { } w
+        ? new Views.WelcomeNoticeWindow().ShowDialog<bool>(w)
+        : Overlay<bool>(close => Views.DialogContent.Welcome(close, () => _ = ShowNoticesAsync()));
+
     public async Task<bool> SaveTextAsync(string title, string suggestedName, string extension, string content)
     {
         var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
@@ -93,12 +129,26 @@ public sealed class DialogService(Window owner) : IDialogService
 
     public async Task ShowAboutAsync(string version)
     {
-        var dialog = new Views.AboutWindow { DataContext = new ViewModels.AboutViewModel(version, this) };
-        await dialog.ShowDialog(owner);
+        var model = new ViewModels.AboutViewModel(version, this);
+        if (_window is { } w)
+        {
+            await new Views.AboutWindow { DataContext = model }.ShowDialog(w);
+            return;
+        }
+        await Overlay<bool>(close =>
+        {
+            var button = new Button { Content = Tr.Get("main.close"), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Margin = new Avalonia.Thickness(28, 0, 28, 20) };
+            button.Click += (_, _) => close(true);
+            var panel = new StackPanel();
+            panel.Children.Add(new Views.AboutView { DataContext = model });
+            panel.Children.Add(button);
+            return panel;
+        });
     }
 
-    public Task<bool> ConfirmAsync(string title, string message, string confirm) =>
-        new Views.ConfirmWindow(title, message, confirm).ShowDialog<bool>(owner);
+    public Task<bool> ConfirmAsync(string title, string message, string confirm) => _window is { } w
+        ? new Views.ConfirmWindow(title, message, confirm).ShowDialog<bool>(w)
+        : Overlay<bool>(close => Views.DialogContent.Confirm(title, message, confirm, close));
 
     public async Task<bool> CopyTextAsync(string text)
     {

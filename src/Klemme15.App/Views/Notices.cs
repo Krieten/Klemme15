@@ -100,6 +100,82 @@ public static partial class NoticeText
     }
 }
 
+/// <summary>
+/// The notice and question dialogs as plain content, so they can be shown in a window (desktop) or above the app
+/// (Android, which has no second windows).
+/// </summary>
+public static class DialogContent
+{
+    public static Control Notices(Action close)
+    {
+        var button = new Button { Content = Tr.Get("main.close"), HorizontalAlignment = HorizontalAlignment.Right, Padding = new Thickness(16, 6) };
+        button.Click += (_, _) => close();
+        var dock = new DockPanel { Margin = new Thickness(28, 22, 28, 20) };
+        DockPanel.SetDock(button, Dock.Bottom);
+        button.Margin = new Thickness(0, 14, 0, 0);
+        dock.Children.Add(button);
+        dock.Children.Add(new ScrollViewer { Content = NoticeText.Build(NoticeText.Blocks()), Padding = new Thickness(0, 0, 14, 0) });
+        return dock;
+    }
+
+    public static Control Welcome(Action<bool> done, Action readAllNotices)
+    {
+        var heading = new TextBlock { Text = Tr.Get("main.notice.heading"), TextWrapping = TextWrapping.Wrap };
+        heading.Classes.Add("title");
+        var intro = new TextBlock
+        {
+            Text = Tr.Get("main.notice.intro"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        intro.Classes.Add("muted");
+
+        var readAll = new Button { Content = Tr.Get("main.notice.readAll"), HorizontalAlignment = HorizontalAlignment.Left };
+        readAll.Classes.Add("quiet");
+        readAll.Click += (_, _) => readAllNotices();
+
+        var agree = new CheckBox { Content = new TextBlock { Text = Tr.Get("main.notice.agree"), TextWrapping = TextWrapping.Wrap } };
+        var go = new Button { Content = Tr.Get("main.notice.continue"), IsEnabled = false, Padding = new Thickness(18, 7) };
+        go.Classes.Add("primary");
+        var quit = new Button { Content = Tr.Get("main.notice.quit"), Padding = new Thickness(14, 7) };
+        agree.IsCheckedChanged += (_, _) => go.IsEnabled = agree.IsChecked == true;
+        go.Click += (_, _) => done(true);
+        quit.Click += (_, _) => done(false);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(quit);
+        buttons.Children.Add(go);
+
+        var panel = new StackPanel { Spacing = 14, Margin = new Thickness(28, 24, 28, 22) };
+        panel.Children.Add(heading);
+        panel.Children.Add(intro);
+        panel.Children.Add(NoticeText.Build(NoticeText.Blocks(summaryOnly: true)));
+        panel.Children.Add(readAll);
+        panel.Children.Add(agree);
+        panel.Children.Add(buttons);
+        return panel;
+    }
+
+    public static Control Confirm(string title, string message, string confirm, Action<bool> done)
+    {
+        var heading = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap };
+        heading.Classes.Add("section");
+        var body = new SelectableTextBlock { Text = message, TextWrapping = TextWrapping.Wrap };
+        var yes = new Button { Content = confirm, Padding = new Thickness(16, 7) };
+        yes.Classes.Add("primary");
+        var no = new Button { Content = Tr.Get("main.cancel"), Padding = new Thickness(14, 7) };
+        yes.Click += (_, _) => done(true);
+        no.Click += (_, _) => done(false);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(no);
+        buttons.Children.Add(yes);
+        var panel = new StackPanel { Spacing = 14, Margin = new Thickness(26, 22, 26, 20) };
+        panel.Children.Add(heading);
+        panel.Children.Add(body);
+        panel.Children.Add(buttons);
+        return panel;
+    }
+}
+
 /// <summary>The whole notice, from the sidebar's "Safety, legal and privacy" button.</summary>
 public sealed class NoticesWindow : Window
 {
@@ -111,14 +187,7 @@ public sealed class NoticesWindow : Window
         MinWidth = 420;
         MinHeight = 360;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var close = new Button { Content = Tr.Get("main.close"), HorizontalAlignment = HorizontalAlignment.Right, Padding = new Thickness(16, 6) };
-        close.Click += (_, _) => Close();
-        var dock = new DockPanel { Margin = new Thickness(28, 22, 28, 20) };
-        DockPanel.SetDock(close, Dock.Bottom);
-        close.Margin = new Thickness(0, 14, 0, 0);
-        dock.Children.Add(close);
-        dock.Children.Add(new ScrollViewer { Content = NoticeText.Build(NoticeText.Blocks()), Padding = new Thickness(0, 0, 14, 0) });
-        Content = dock;
+        Content = DialogContent.Notices(Close);
     }
 }
 
@@ -136,40 +205,7 @@ public sealed class WelcomeNoticeWindow : Window
         MaxHeight = 820;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-
-        var heading = new TextBlock { Text = Tr.Get("main.notice.heading"), TextWrapping = TextWrapping.Wrap };
-        heading.Classes.Add("title");
-        var intro = new TextBlock
-        {
-            Text = Tr.Get("main.notice.intro"),
-            TextWrapping = TextWrapping.Wrap,
-        };
-        intro.Classes.Add("muted");
-
-        var readAll = new Button { Content = Tr.Get("main.notice.readAll"), HorizontalAlignment = HorizontalAlignment.Left };
-        readAll.Classes.Add("quiet");
-        readAll.Click += async (_, _) => await new NoticesWindow().ShowDialog(this);
-
-        var agree = new CheckBox { Content = new TextBlock { Text = Tr.Get("main.notice.agree"), TextWrapping = TextWrapping.Wrap } };
-        var go = new Button { Content = Tr.Get("main.notice.continue"), IsEnabled = false, Padding = new Thickness(18, 7) };
-        go.Classes.Add("primary");
-        var quit = new Button { Content = Tr.Get("main.notice.quit"), Padding = new Thickness(14, 7) };
-        agree.IsCheckedChanged += (_, _) => go.IsEnabled = agree.IsChecked == true;
-        go.Click += (_, _) => Close(true);
-        quit.Click += (_, _) => Close(false);
-
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        buttons.Children.Add(quit);
-        buttons.Children.Add(go);
-
-        var panel = new StackPanel { Spacing = 14, Margin = new Thickness(28, 24, 28, 22) };
-        panel.Children.Add(heading);
-        panel.Children.Add(intro);
-        panel.Children.Add(NoticeText.Build(NoticeText.Blocks(summaryOnly: true)));
-        panel.Children.Add(readAll);
-        panel.Children.Add(agree);
-        panel.Children.Add(buttons);
-        Content = new ScrollViewer { Content = panel };
+        Content = new ScrollViewer { Content = DialogContent.Welcome(ok => Close(ok), async () => await new NoticesWindow().ShowDialog(this)) };
     }
 }
 
@@ -183,21 +219,6 @@ public sealed class ConfirmWindow : Window
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var heading = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap };
-        heading.Classes.Add("section");
-        var body = new SelectableTextBlock { Text = message, TextWrapping = TextWrapping.Wrap };
-        var yes = new Button { Content = confirm, Padding = new Thickness(16, 7) };
-        yes.Classes.Add("primary");
-        var no = new Button { Content = Tr.Get("main.cancel"), Padding = new Thickness(14, 7) };
-        yes.Click += (_, _) => Close(true);
-        no.Click += (_, _) => Close(false);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        buttons.Children.Add(no);
-        buttons.Children.Add(yes);
-        var panel = new StackPanel { Spacing = 14, Margin = new Thickness(26, 22, 26, 20) };
-        panel.Children.Add(heading);
-        panel.Children.Add(body);
-        panel.Children.Add(buttons);
-        Content = panel;
+        Content = DialogContent.Confirm(title, message, confirm, ok => Close(ok));
     }
 }
