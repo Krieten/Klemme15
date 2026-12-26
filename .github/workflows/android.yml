@@ -68,6 +68,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: klemme15-android
@@ -88,23 +89,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            adb install -r dist/*.apk
-            adb logcat -c
-            adb shell monkey -p com.krieten.klemme15 -c android.intent.category.LAUNCHER 1
-            sleep 45
-            adb exec-out screencap -p > screen-start.png
-            # Accept the one-time notice (tick the box, Continue) and check the app carries on into the Garage.
-            read w h < <(python3 -c "import struct;d=open('screen-start.png','rb').read(24);print(*struct.unpack('>II',d[16:24]))"); echo "screen $w x $h"
-            adb shell input tap $((w * 123 / 640)) $((h * 277 / 320))
-            sleep 2
-            adb shell input tap $((w * 495 / 640)) $((h * 303 / 320))
-            sleep 8
-            adb exec-out screencap -p > screen-garage.png
-            adb logcat -d > logcat.txt
-            if ! adb shell pidof com.krieten.klemme15; then echo "::error::Klemme15 is not running after 45 s"; grep -iE "FATAL|AndroidRuntime|mono|dotnet" logcat.txt | tail -80; exit 1; fi
-            if grep -E "FATAL EXCEPTION|Unhandled managed exception" logcat.txt; then echo "::error::Klemme15 crashed"; exit 1; fi
-            echo "Klemme15 is up"
+          script: bash .github/scripts/android-smoke.sh
 
       - uses: actions/upload-artifact@v4
         if: always()
