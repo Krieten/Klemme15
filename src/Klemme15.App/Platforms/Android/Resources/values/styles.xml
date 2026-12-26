@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <style name="Klemme15Theme" parent="@android:style/Theme.Material.NoActionBar">
+  <style name="Klemme15Theme" parent="Theme.AppCompat.NoActionBar">
     <item name="android:windowBackground">@android:color/black</item>
+    <item name="android:windowNoTitle">true</item>
     <item name="android:statusBarColor">#0F161E</item>
     <item name="android:navigationBarColor">#0F161E</item>
   </style>
